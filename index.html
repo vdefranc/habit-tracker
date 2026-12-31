@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Habits</title>
+  <meta name="description" content="A simple, private, offline habit tracker.">
+  <meta name="theme-color" content="#f4f4f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#11131a" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Habits">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div>
+      <p id="date"></p>
+      <h1 id="title">Today</h1>
+    </div>
+    <button id="menu" class="icon-btn" aria-label="Backup and restore">⋯</button>
+  </header>
+
+  <main>
+    <nav id="week" aria-label="Choose a day"></nav>
+    <ul id="habits"></ul>
+    <section id="empty" hidden>
+      <div aria-hidden="true">🌱</div>
+      <h2>Start small</h2>
+      <p>Add one habit you want to do every day.</p>
+    </section>
+  </main>
+
+  <button id="add">+ Add habit</button>
+
+  <dialog id="edit" aria-labelledby="edit-title">
+    <form method="dialog">
+      <h2 id="edit-title"></h2>
+      <input id="name" maxlength="40" required placeholder="e.g. Read 10 pages" aria-label="Habit name" autocomplete="off">
+      <div id="emojis" class="picker" role="group" aria-label="Icon"></div>
+      <div id="colors" class="picker" role="group" aria-label="Color"></div>
+      <div class="actions">
+        <button type="button" data-close>Cancel</button>
+        <button id="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="detail" aria-labelledby="detail-title">
+    <h2 id="detail-title"></h2>
+    <div id="stats"></div>
+    <div id="heat" role="img"></div>
+    <div class="actions">
+      <button id="delete" class="danger">Delete</button>
+      <button id="edit-btn">Edit</button>
+      <button class="primary" data-close autofocus>Done</button>
+    </div>
+  </dialog>
+
+  <dialog id="backup" aria-labelledby="backup-title">
+    <h2 id="backup-title">Backup</h2>
+    <p>Your habits are stored only on this device. Save a backup file now and then.</p>
+    <button id="export">Save backup</button>
+    <button id="import">Restore from backup</button>
+    <input id="file" type="file" accept=".json,application/json" hidden>
+    <p id="backup-msg" role="status"></p>
+    <div class="actions"><button class="primary" data-close autofocus>Done</button></div>
+  </dialog>
+</body>
+</html>
