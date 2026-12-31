@@ -1,8 +1,13 @@
-import { COLORS, addDays, bestStreak, currentStreak, dayKey, dayProgress, parseData, toDate } from './logic.js';
+import {
+  COLORS, EVERY_DAY, WEEKDAYS, addDays, consistency, dayKey, dayStreaks, isScheduled, parseData,
+  sameDays, tallyAll, toDate, weekResult, weekStart, weekStreaks,
+} from './logic.js';
 
 const KEY = 'habits-v1';
 const EMOJIS = ['💪', '🏃', '🧘', '📚', '💧', '🥗', '😴', '🦷', '✍️', '🎸', '🧹', '💊', '🌳', '💻', '🗣️', '⭐'];
 const HEAT_WEEKS = 18;
+const RESULT_WEEKS = 8;
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Monday first
 const $ = (id) => document.getElementById(id);
 
 let data = load();
@@ -11,6 +16,7 @@ let selected = today;
 let editing = null; // habit being edited, or null when adding
 let viewing = null; // habit open in the detail dialog
 let draft = {};
+let pickedWeek = null; // week tapped in the results chart; null means this week
 
 function load() {
   const raw = localStorage.getItem(KEY);
@@ -51,59 +57,164 @@ function ring(progress, label) {
   return t.content;
 }
 
+const pct = (x) => `${Math.round(x * 100)}%`;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const weekdayName = (d, style) => new Date(2023, 0, 1 + d, 12).toLocaleDateString(undefined, { weekday: style });
+
+function scheduleLabel(days) {
+  if (sameDays(days, EVERY_DAY)) return 'Every day';
+  if (sameDays(days, WEEKDAYS)) return 'Mon–Fri';
+  return WEEK_ORDER.filter((d) => days.includes(d)).map((d) => weekdayName(d, 'short')).join(', ');
+}
+
 function render() {
+  const results = location.hash === '#/results';
+  $('today-page').hidden = results;
+  $('results-page').hidden = !results || !data.habits.length;
+  $('empty').hidden = data.habits.length > 0;
+  for (const [id, on] of [['nav-today', !results], ['nav-results', results]]) {
+    if (on) $(id).setAttribute('aria-current', 'page');
+    else $(id).removeAttribute('aria-current');
+  }
+  if (results) renderResults();
+  else renderToday();
+}
+
+function renderToday() {
   $('date').textContent = fmt(selected, { weekday: 'long', month: 'long', day: 'numeric' });
   $('title').textContent = selected === today ? 'Today'
     : selected === addDays(today, -1) ? 'Yesterday' : fmt(selected, { weekday: 'long' });
 
   const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
   $('week').replaceChildren(...week.map((day) => {
-    const p = dayProgress(data.habits, day);
+    const { due, done } = tallyAll(data.habits, day, day, today);
     const b = el('button', {
       className: 'day',
-      'aria-label': `${fmt(day, { weekday: 'long', day: 'numeric', month: 'long' })}, ${Math.round(p * 100)}% done`,
+      'aria-label': `${fmt(day, { weekday: 'long', day: 'numeric', month: 'long' })}, ${due ? `${done} of ${due} done` : 'nothing due'}`,
       onclick: () => { selected = day; render(); },
-    }, fmt(day, { weekday: 'short' }), ring(p, toDate(day).getDate()));
+    }, fmt(day, { weekday: 'short' }), ring(due ? done / due : 0, toDate(day).getDate()));
     if (day === selected) b.setAttribute('aria-current', 'date');
     return b;
   }));
 
-  $('empty').hidden = data.habits.length > 0;
-  $('habits').replaceChildren(...data.habits.map((h) => {
-    const streak = currentStreak(h.done, today);
+  const row = (h, due) => {
+    const streak = dayStreaks(h, today).current;
     const on = !!h.done[selected];
-    return el('li', { className: 'habit', color: h.color },
-      el('button', { className: 'info', 'aria-label': `${h.name}, ${streak} day streak. View history`, onclick: () => openDetail(h) },
+    const li = el('li', { className: 'habit' + (due ? '' : ' rest'), color: h.color },
+      el('button', { className: 'info', 'aria-label': `${h.name}, ${plural(streak, 'day')} streak. View history`, onclick: () => openDetail(h) },
         el('span', { className: 'emoji' }, h.emoji),
         el('span', { className: 'text' },
           el('span', { className: 'name' }, h.name),
           el('span', { className: 'sub' },
-            ...week.map((d) => el('i', { className: 'dot' + (h.done[d] ? ' on' : '') })),
-            el('span', { className: 'streak' }, streak ? `🔥 ${streak}` : '')))),
-      el('button', { className: 'check', 'aria-pressed': String(on), 'aria-label': `${h.name} done`, onclick: () => toggle(h.id) },
-        el('span', {}, '✓')));
+            ...week.map((d) => el('i', { className: 'dot' + (h.done[d] ? ' on' : isScheduled(h, d) ? '' : ' off') })),
+            el('span', { className: 'streak' }, streak ? `🔥 ${streak}` : '')))));
+    li.append(due
+      ? el('button', { className: 'check', 'data-id': h.id, 'aria-pressed': String(on), 'aria-label': `${h.name} done`, onclick: () => toggle(h.id) },
+        el('span', {}, '✓'))
+      : el('span', { className: 'sched' }, scheduleLabel(h.days)));
+    return li;
+  };
+  const due = data.habits.filter((h) => isScheduled(h, selected));
+  const rest = data.habits.filter((h) => !due.includes(h));
+  $('habits').replaceChildren(...due.map((h) => row(h, true)));
+  $('rest').replaceChildren(...rest.map((h) => row(h, false)));
+  $('rest-title').hidden = !rest.length;
+}
+
+function renderResults() {
+  $('date').textContent = 'How you’re sticking to it';
+  $('title').textContent = 'Results';
+  const { habits } = data;
+  const thisWeek = weekStart(today);
+  const weeks = Array.from({ length: RESULT_WEEKS }, (_, i) => addDays(thisWeek, 7 * (i - RESULT_WEEKS + 1)));
+  if (!weeks.includes(pickedWeek)) pickedWeek = null;
+
+  const now = tallyAll(habits, thisWeek, addDays(thisWeek, 6), today);
+  const month = consistency(habits, 30, today);
+  $('summary').replaceChildren(
+    ring(now.due ? now.done / now.due : 0, `${now.done}/${now.due}`),
+    el('div', {}, el('b', {}, 'This week'), `${now.done} of ${now.due} check-ins done`),
+    el('div', {}, el('b', {}, month === null ? '–' : pct(month)), 'kept, last 30 days'));
+
+  const shown = pickedWeek || thisWeek;
+  const describe = (w, t) => `${w === thisWeek ? 'This week so far' : `Week of ${fmt(w, { month: 'short', day: 'numeric' })}`}: ${
+    t.due ? `${t.done} of ${t.due} (${pct(t.done / t.due)})` : 'nothing due'}`;
+  const totals = weeks.map((w) => tallyAll(habits, w, addDays(w, 6), today));
+  $('trend-label').textContent = describe(shown, totals[weeks.indexOf(shown)]);
+  $('trend').replaceChildren(...weeks.map((w, i) => {
+    const t = totals[i];
+    const bar = el('i');
+    bar.style.height = t.due ? pct(t.done / t.due) : '0';
+    return el('button', {
+      'aria-label': describe(w, t),
+      'aria-pressed': String(w === shown),
+      onclick: () => { pickedWeek = w; render(); $('trend').children[i].focus({ preventScroll: true }); },
+    }, el('span', { className: 'track' }, bar), fmt(w, { month: 'numeric', day: 'numeric' }));
+  }));
+
+  $('results').replaceChildren(...habits.map((h) => {
+    const ws = weekStreaks(h, today);
+    const kept = consistency([h], 30, today);
+    return el('li', { color: h.color }, el('button', { className: 'result', onclick: () => openDetail(h) },
+      el('span', { className: 'result-top' },
+        el('span', { className: 'emoji' }, h.emoji),
+        el('span', { className: 'text' },
+          el('span', { className: 'name' }, h.name),
+          el('span', { className: 'sub' }, `${scheduleLabel(h.days)} · ${kept === null ? 'just started' : `${pct(kept)} kept`}`)),
+        el('span', { className: 'week-streak' }, el('b', {}, `${ws.current ? '🔥 ' : ''}${ws.current}`), 'week streak')),
+      el('span', { className: 'weeks' }, ...weeks.map((w) => {
+        const r = weekResult(h, w, today);
+        const cell = el('span', {
+          className: `wk ${r.status}${w === thisWeek ? ' now' : ''}`,
+          role: 'img',
+          'aria-label': `Week of ${fmt(w, { month: 'short', day: 'numeric' })}: ${r.due ? `${r.done} of ${r.due}` : 'nothing due'}`,
+        }, r.status === 'hit' ? '✓' : r.due ? `${r.done}/${r.due}` : '');
+        cell.style.setProperty('--p', r.due ? pct(r.done / r.due) : '0%');
+        return cell;
+      }))));
   }));
 }
 
 function toggle(id) {
-  const i = data.habits.findIndex((h) => h.id === id);
-  const h = data.habits[i];
+  const h = data.habits.find((x) => x.id === id);
   if (h.done[selected]) delete h.done[selected];
   else h.done[selected] = 1;
   save();
-  document.querySelectorAll('.check')[i].focus({ preventScroll: true });
+  [...document.querySelectorAll('.check')].find((b) => b.dataset.id === id)?.focus({ preventScroll: true });
 }
 
 function openEdit(habit) {
   editing = habit;
-  draft = habit ? { emoji: habit.emoji, color: habit.color }
-    : { emoji: EMOJIS[0], color: COLORS[data.habits.length % COLORS.length] };
+  draft = habit ? { emoji: habit.emoji, color: habit.color, days: habit.days }
+    : { emoji: EMOJIS[0], color: COLORS[data.habits.length % COLORS.length], days: EVERY_DAY };
   $('edit-title').textContent = habit ? 'Edit habit' : 'New habit';
   $('name').value = habit ? habit.name : '';
   $('name').setCustomValidity('');
   picker('emojis', EMOJIS, 'emoji');
   picker('colors', COLORS, 'color');
+  renderDays();
   $('edit').showModal();
+}
+
+function renderDays() {
+  const set = (days, selector) => {
+    draft.days = days;
+    renderDays();
+    $('schedule').querySelector(selector).focus();
+  };
+  $('schedule').replaceChildren(
+    el('div', { className: 'presets' }, ...[['Every day', EVERY_DAY], ['Mon–Fri', WEEKDAYS]].map(([label, days], i) => el('button', {
+      type: 'button', 'aria-pressed': String(sameDays(draft.days, days)), onclick: () => set(days, `.presets button:nth-child(${i + 1})`),
+    }, label))),
+    el('div', { className: 'weekdays' }, ...WEEK_ORDER.map((d, i) => el('button', {
+      type: 'button',
+      'aria-label': weekdayName(d, 'long'),
+      'aria-pressed': String(draft.days.includes(d)),
+      onclick: () => {
+        const days = EVERY_DAY.filter((x) => (x === d) !== draft.days.includes(x));
+        if (days.length) set(days, `.weekdays button:nth-child(${i + 1})`); // keep at least one day
+      },
+    }, weekdayName(d, 'narrow')))));
 }
 
 function picker(id, options, field) {
@@ -128,13 +239,16 @@ function openDetail(h) {
   viewing = h;
   $('detail-title').textContent = `${h.emoji} ${h.name}`;
   $('delete').textContent = 'Delete';
-  const total = Object.keys(h.done).length;
+  $('detail-schedule').textContent = scheduleLabel(h.days);
+  const days = dayStreaks(h, today);
+  const wks = weekStreaks(h, today);
   $('stats').replaceChildren(...[
-    [currentStreak(h.done, today), 'current streak'], [bestStreak(h.done), 'best streak'], [total, 'total days'],
+    [days.current, 'day streak'], [days.best, 'best day streak'],
+    [wks.current, 'week streak'], [`${wks.hits}/${wks.total}`, 'weeks hit'],
   ].map(([n, label]) => el('div', {}, el('b', {}, String(n)), label)));
 
-  // Columns are weeks starting Sunday; the last column holds today.
-  const start = addDays(today, -toDate(today).getDay() - 7 * (HEAT_WEEKS - 1));
+  // Columns are weeks starting Monday; the last column holds today.
+  const start = addDays(weekStart(today), -7 * (HEAT_WEEKS - 1));
   const cells = [];
   let lastMonth = null, lastLabel = -9;
   for (let w = 0; w < HEAT_WEEKS; w++) {
@@ -146,7 +260,7 @@ function openDetail(h) {
     for (let d = 0; d < 7; d++) {
       const day = addDays(first, d);
       cells.push(el('i', {
-        className: [h.done[day] && 'on', day > today && 'future', day === today && 'today'].filter(Boolean).join(' '),
+        className: [h.done[day] ? 'on' : !isScheduled(h, day) && 'off', day > today && 'future', day === today && 'today'].filter(Boolean).join(' '),
       }));
     }
   }
@@ -178,7 +292,7 @@ $('edit').querySelector('form').onsubmit = (e) => {
     return;
   }
   if (editing) Object.assign(editing, draft, { name });
-  else data.habits.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, name, ...draft, done: {} });
+  else data.habits.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, name, ...draft, created: today, done: {} });
   save();
   navigator.storage?.persist?.(); // ask the browser not to evict our data
 };
@@ -232,6 +346,8 @@ function checkDay() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDay(); });
 setInterval(checkDay, 30000);
+
+window.addEventListener('hashchange', () => { pickedWeek = null; render(); scrollTo(0, 0); });
 
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

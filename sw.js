@@ -1,7 +1,7 @@
 // Serves the app from cache (so it works offline) and refreshes the cache in
 // the background, so a new deploy shows up the next time the app is opened.
 const PREFIX = 'habits-';
-const CACHE = PREFIX + 'v1';
+const CACHE = PREFIX + 'v2';
 const ASSETS = [
   './', 'style.css', 'app.js', 'logic.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',

@@ -26,21 +26,41 @@
   </header>
 
   <main>
-    <nav id="week" aria-label="Choose a day"></nav>
-    <ul id="habits"></ul>
+    <div id="today-page">
+      <nav id="week" aria-label="Choose a day"></nav>
+      <ul id="habits"></ul>
+      <h2 id="rest-title">Day off</h2>
+      <ul id="rest"></ul>
+    </div>
+    <div id="results-page" hidden>
+      <section id="summary"></section>
+      <section id="trend-card" aria-labelledby="trend-title">
+        <h2 id="trend-title">Week by week</h2>
+        <p id="trend-label" role="status"></p>
+        <div id="trend"></div>
+      </section>
+      <h2>By habit</h2>
+      <p class="hint">✓ means you hit every scheduled day that week.</p>
+      <ul id="results"></ul>
+    </div>
     <section id="empty" hidden>
       <div aria-hidden="true">🌱</div>
       <h2>Start small</h2>
-      <p>Add one habit you want to do every day.</p>
+      <p>Add one habit you want to stick to.</p>
     </section>
   </main>
 
-  <button id="add">+ Add habit</button>
+  <nav id="tabs" aria-label="Pages">
+    <a id="nav-today" href="#/">Today</a>
+    <button id="add" aria-label="Add habit">+</button>
+    <a id="nav-results" href="#/results">Results</a>
+  </nav>
 
   <dialog id="edit" aria-labelledby="edit-title">
     <form method="dialog">
       <h2 id="edit-title"></h2>
       <input id="name" maxlength="40" required placeholder="e.g. Read 10 pages" aria-label="Habit name" autocomplete="off">
+      <div id="schedule" role="group" aria-label="Days"></div>
       <div id="emojis" class="picker" role="group" aria-label="Icon"></div>
       <div id="colors" class="picker" role="group" aria-label="Color"></div>
       <div class="actions">
@@ -51,7 +71,10 @@
   </dialog>
 
   <dialog id="detail" aria-labelledby="detail-title">
-    <h2 id="detail-title"></h2>
+    <div>
+      <h2 id="detail-title"></h2>
+      <p id="detail-schedule"></p>
+    </div>
     <div id="stats"></div>
     <div id="heat" role="img"></div>
     <div class="actions">
